@@ -129,6 +129,10 @@ bun run typecheck
 bun run build
 ```
 
+## Background
+
+The composable this module wraps, and the trade-offs behind it: [Persistent state in Vue 3 without Pinia](https://luigimicca.com/en/blog/persistent-state-in-vue-3-without-pinia).
+
 ## License
 
 [MIT](./LICENSE) © [Luigi Davide Micca](https://luigimicca.com)
