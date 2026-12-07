@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createSSRApp, defineComponent, h, nextTick } from 'vue'
-import { finishHydration, payload, resetNuxtApp, seed } from './nuxt-app'
+import { createApp, createSSRApp, defineComponent, h, nextTick } from 'vue'
+import { finishHydration, payload, resetNuxtApp, seed, unmountHooks } from './nuxt-app'
 import { memoryStorage, stringSchema } from './helpers'
 import { cookieStorage, useSmartState } from '../src/runtime/useSmartState'
 import { useCookieStorage } from '../src/runtime/useCookieStorage'
@@ -47,6 +47,14 @@ describe('useSmartState (client)', () => {
     await seed('theme', 42)
     const [theme] = useSmartState('light', { payloadKey: 'theme', schema: stringSchema })
     expect(theme.value).toBe('light')
+  })
+
+  it('reports a payload value the schema rejects to onError', async () => {
+    await seed('theme', 42)
+    const onError = vi.fn()
+    const [theme] = useSmartState('light', { payloadKey: 'theme', schema: stringSchema, onError })
+    expect(theme.value).toBe('light')
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/schema validation failed for key/) }), 'read')
   })
 
   it('falls back to the initial value when parse throws on the payload', async () => {
@@ -249,6 +257,31 @@ describe('useSmartState (client hydration)', () => {
     expect(locale.value).toBe('en')
   })
 
+  it("hydrates with hydrate: 'mounted' without a mismatch or a spurious set-during-setup warning", async () => {
+    resetNuxtApp({ hydrating: true })
+    seed('locale', 'it')
+    localStorage.setItem('locale', '"fr"')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const container = document.createElement('div')
+    container.innerHTML = '<p>it</p>'
+    createSSRApp(
+      defineComponent({
+        setup() {
+          const [locale] = useSmartState('en', { persist: true, storageKey: 'locale', hydrate: 'mounted' })
+          return () => h('p', locale.value)
+        }
+      })
+    ).mount(container)
+    await nextTick()
+    const messages = [...warn.mock.calls, ...error.mock.calls].map((call) => String(call[0]))
+    warn.mockRestore()
+    error.mockRestore()
+    expect(messages.filter((message) => /hydration|during setup/i.test(message))).toEqual([])
+    expect(container.innerHTML).toBe('<p>fr</p>')
+    expect(localStorage.getItem('locale')).toBe('"fr"')
+  })
+
   it('setState during hydration starts from the server value', async () => {
     resetNuxtApp({ hydrating: true })
     seed('count', 5)
@@ -327,4 +360,62 @@ describe('useSmartState (client semantics)', () => {
     const [b] = useSmartState('light', { payloadKey: 'theme' })
     expect(b).not.toBe(a)
   })
+
+  it('releases a dynamic key completely, leaving nothing behind on the app', async () => {
+    for (let id = 0; id < 20; id++) {
+      const app = createApp(
+        defineComponent({
+          setup() {
+            const [post] = useSmartState('', { payloadKey: `post-${id}` })
+            return () => h('p', post.value)
+          }
+        })
+      )
+      app.mount(document.createElement('div'))
+      app.unmount()
+    }
+    await nextTick()
+    expect(unmountHooks.length).toBeLessThanOrEqual(1)
+  })
+
+  it('stops every shared state when the app unmounts', async () => {
+    const [, setA] = useSmartState('light', { persist: true, storageKey: 'theme', writeDebounce: 1000 })
+    useSmartState('en', { persist: true, storageKey: 'locale' })
+    setA('dark')
+    await nextTick()
+    expect(localStorage.getItem('theme')).toBeNull()
+    unmountHooks.forEach((hook) => hook())
+    expect(localStorage.getItem('theme')).toBe('"dark"')
+  })
 })
+
+describe('useSmartState (module defaults)', () => {
+  it('applies the defaults from nuxt.config to every call', async () => {
+    resetNuxtApp({ smartState: { defaults: { persist: true, ttl: 60_000 } } })
+    const [, setTheme] = useSmartState('light', { storageKey: 'theme' })
+    setTheme('dark')
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem('theme')!)).toMatchObject({ __vss: 1, value: '"dark"' })
+  })
+
+  it("lets the call's own options win", async () => {
+    resetNuxtApp({ smartState: { defaults: { persist: true, storageType: 'session' } } })
+    const [, setTheme] = useSmartState('light', { storageKey: 'theme', storageType: 'local' })
+    const [, setDraft] = useSmartState('', { storageKey: 'draft', persist: false })
+    setTheme('dark')
+    setDraft('hello')
+    await nextTick()
+    expect(localStorage.getItem('theme')).toBe('"dark"')
+    expect(sessionStorage.getItem('theme')).toBeNull()
+    expect(localStorage.getItem('draft') ?? sessionStorage.getItem('draft')).toBeNull()
+  })
+
+  it('applies persist only to calls with a storageKey', () => {
+    resetNuxtApp({ smartState: { defaults: { persist: true } } })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    useSmartState(0, { payloadKey: 'count' })
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+})
+

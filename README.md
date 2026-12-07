@@ -1,6 +1,6 @@
 # nuxt-smart-state
 
-Nuxt 3/4 module for [`vue-smart-state`](https://github.com/LuigiDavideMicca/vue-smart-state): an auto-imported, SSR-safe `useSmartState` composable with persistence, cookie storage without hydration flash, schema validation (Standard Schema: Zod 4, Valibot, ArkType…), versioned migrations, cross-tab sync, TTL expiry and debounced writes. Zero configuration.
+Nuxt 3/4 module for [`vue-smart-state`](https://github.com/LuigiDavideMicca/vue-smart-state): an auto-imported, SSR-safe `useSmartState` composable with persistence, cookie storage without hydration flash, schema validation (Standard Schema: Zod 4, Valibot, ArkType…), versioned migrations, cross-tab sync, TTL expiry and debounced writes. No configuration needed; app-wide defaults go in `nuxt.config`.
 
 [![npm](https://img.shields.io/npm/v/nuxt-smart-state)](https://www.npmjs.com/package/nuxt-smart-state)
 [![license](https://img.shields.io/npm/l/nuxt-smart-state)](./LICENSE)
@@ -19,7 +19,41 @@ export default defineNuxtConfig({
 })
 ```
 
-Works with Nuxt 3.15+ and Nuxt 4. The module has no options.
+Works with Nuxt 3.15+ and Nuxt 4, on Nitro 2 and Nitro 3. It brings in `vue-smart-state` 0.4 as its only runtime dependency besides `@nuxt/kit` (no `h3`: it uses the request event Nuxt hands it). No configuration needed; the options below are optional.
+
+## Module options
+
+Defaults shared by the whole app go in `nuxt.config`, under `smartState`. A call's own options always win.
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ['nuxt-smart-state'],
+  smartState: {
+    // defaults for every useSmartState call
+    defaults: { persist: true, syncTabs: 'broadcast', writeDebounce: 200 },
+    // defaults for every useCookieStorage()
+    cookie: { days: 30, sameSite: 'strict', secure: false }
+  }
+})
+```
+
+```vue
+<script setup lang="ts">
+// persisted, synced across tabs and debounced, from the defaults above
+const [prefs] = useSmartState({ compact: false }, { storageKey: 'prefs' })
+// a call's own options win
+const [draft] = useSmartState('', { storageKey: 'draft', persist: false })
+// a 30-day strict cookie; days: 1 overrides just this one
+const [theme] = useSmartState('light', { storageKey: 'theme', storage: useCookieStorage() })
+const [banner] = useSmartState(true, { storageKey: 'banner', storage: useCookieStorage({ days: 1 }) })
+</script>
+```
+
+- `defaults` takes the options that can live in a config file: `persist`, `storageType`, `syncTabs`, `ttl`, `writeDebounce`, `hydrate`, `deepWatch`, `shallow` and `mergeDefaults` (`true`/`false`). A default `persist` applies only to calls with a `storageKey`, so state without one stays in memory, without a warning.
+- `cookie` takes the `useCookieStorage()` options: `days`, `path`, `domain`, `sameSite`, `secure`.
+
+The options travel in the public runtime config, so an environment variable can change them per deploy, for the keys set in `nuxt.config`: with `secure: false` above, `NUXT_PUBLIC_SMART_STATE_COOKIE_SECURE=true` turns on secure cookies in production only.
 
 ## No flash of the wrong theme
 
@@ -37,10 +71,10 @@ const [theme, setTheme] = useSmartState<'light' | 'dark'>('light', {
 
 `useCookieStorage()` (auto-imported) is a `StorageLike` the server can read:
 
-- **On the server** it reads the cookies of the incoming request and answers every write with a `Set-Cookie` header. It needs the request, so call it where the Nuxt context is available (setup, plugins, route middleware).
+- **On the server** it reads the cookies of the incoming request and answers every write with a `Set-Cookie` header. It needs the request, so call it where the Nuxt context is available (setup, plugins, route middleware). It works on Nitro 2 (h3 v1) and Nitro 3 (h3 v2, web `Request`/`Response`), and writes a cookie once per response: a later write for the same name, domain and path replaces the earlier `Set-Cookie`.
 - **On the client** it is vue-smart-state's `cookieStorage()` over `document.cookie`, so it keeps working after the component that created it is gone (a debounced write still lands after navigating away).
 
-It takes the same options as `cookieStorage` (`days`, `path`, `sameSite`, `secure`) and writes the same format — cookie name and value both `encodeURIComponent`-encoded — so either can read what the other wrote.
+It takes the same options as `cookieStorage` (`days`, `path`, `domain`, `sameSite`, `secure`; `domain: '.example.com'` shares the cookie with subdomains) and writes the same format — cookie name and value both `encodeURIComponent`-encoded — so either can read what the other wrote.
 
 The plain `cookieStorage()` is auto-imported too, but the server cannot read it: a page using it renders the initial value and switches to the cookie value after hydration (a flash). Use it for client-only state; use `useCookieStorage()` whenever the server should render the stored value.
 
@@ -62,7 +96,7 @@ const [prefs, setPrefs, { reset, clear, flush }] = useSmartState({ compact: fals
 </script>
 ```
 
-Every [`vue-smart-state` option](https://github.com/LuigiDavideMicca/vue-smart-state#options) passes straight through: `persist`, `storageType`, `storage`, `ttl`, `writeDebounce`, `serializer`, `schema`, `parse`, `version`, `migrate`, `mergeDefaults`, `syncTabs` (incl. `'broadcast'`), `shallow`, `deepWatch`, `hydrate`, `onError`. The third tuple element holds the controls:
+Every [`vue-smart-state` option](https://github.com/LuigiDavideMicca/vue-smart-state#options) passes straight through: `persist`, `storageType`, `storage`, `ttl`, `writeDebounce`, `serializer`, `schema`, `parse`, `version`, `migrate`, `mergeDefaults`, `syncTabs` (incl. `'broadcast'`), `shallow`, `deepWatch`, `hydrate`, `onError`. `storageKey` is a plain string here, since it also keys the payload and the shared state (vue-smart-state's ref/getter keys are not supported). The third tuple element holds the controls:
 
 - `reset()` — back to the **initial value** you passed (persisted too),
 - `clear()` — removes the stored entry and goes back to the initial value,

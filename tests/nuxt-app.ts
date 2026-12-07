@@ -1,14 +1,18 @@
 // Stand-in for Nuxt's `#app` (aliased in vitest.config.ts): payload state,
 // a nuxtApp with isHydrating and hooks, and the current request event.
-import { ref, type Ref } from 'vue'
+import { computed, ref, shallowReactive, type Ref } from 'vue'
 
-export const payload = new Map<string, Ref<unknown>>()
+export const payload = shallowReactive(new Map<string, Ref<unknown>>())
 
 type Hook = () => void
-const createNuxtApp = (isHydrating: boolean, prerendered = false) => {
+/** Callbacks registered with the Vue app's onUnmount, as Nuxt's vueApp keeps them. */
+export const unmountHooks: Hook[] = []
+const createNuxtApp = (isHydrating: boolean, prerendered = false, smartState?: unknown) => {
   const hooks = new Map<string, Hook[]>()
   return {
     isHydrating,
+    $config: { public: { smartState } },
+    vueApp: { onUnmount: (hook: Hook) => void unmountHooks.push(hook) },
     payload: prerendered ? { prerenderedAt: Date.now() } : {},
     hooks: {
       hookOnce: (name: string, hook: Hook) => {
@@ -29,10 +33,12 @@ let requestEvent: unknown
 export const resetNuxtApp = ({
   hydrating = false,
   prerendered = false,
-  event
-}: { hydrating?: boolean; prerendered?: boolean; event?: unknown } = {}) => {
+  event,
+  smartState
+}: { hydrating?: boolean; prerendered?: boolean; event?: unknown; smartState?: unknown } = {}) => {
   payload.clear()
-  nuxtApp = createNuxtApp(hydrating, prerendered)
+  unmountHooks.length = 0
+  nuxtApp = createNuxtApp(hydrating, prerendered, smartState)
   requestEvent = event
 }
 
@@ -48,9 +54,21 @@ export const seed = (key: string, value: unknown) => {
 
 export const useNuxtApp = () => nuxtApp
 
+export const tryUseNuxtApp = () => nuxtApp
+
 export const useRequestEvent = () => requestEvent
 
+// like Nuxt's: a ref onto the payload entry, which exists only once set; init
+// runs whenever the value is undefined
 export const useState = (key: string, init?: () => unknown) => {
-  if (!payload.has(key)) payload.set(key, ref(init?.()))
-  return payload.get(key)
+  const state = computed({
+    get: () => payload.get(key)?.value,
+    set: (next) => {
+      const entry = payload.get(key)
+      if (entry) entry.value = next
+      else payload.set(key, ref(next))
+    }
+  })
+  if (state.value === undefined && init) state.value = init()
+  return state
 }

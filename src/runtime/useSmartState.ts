@@ -1,4 +1,4 @@
-import { useNuxtApp, useState as useNuxtState } from '#app'
+import { tryUseNuxtApp, useNuxtApp, useState as useNuxtState } from '#app'
 import {
   computed,
   customRef,
@@ -19,7 +19,7 @@ import {
   type UseStateOptions,
   type UseStateReturn
 } from 'vue-smart-state'
-import { isServer, isServerReadable } from './shared'
+import { configOf, isServer, isServerReadable, type SmartStateDefaults } from './shared'
 
 export { cookieStorage } from 'vue-smart-state'
 export type {
@@ -33,6 +33,8 @@ export type {
   UseStateOptions,
   UseStateReturn
 } from 'vue-smart-state'
+
+export type { SmartStateConfig, SmartStateDefaults } from './shared'
 
 export type UseSmartStateOptions<T> = UseStateOptions<T> & {
   /**
@@ -121,7 +123,12 @@ const validatePayload = <T>(value: T, options: UseStateOptions<T>): T | undefine
         )
         return undefined
       }
-      return result.issues ? undefined : result.value
+      if (result.issues) {
+        // reported like vue-smart-state reports a stored value its schema rejects
+        const issues = result.issues.map((issue) => issue.message).join('; ')
+        throw new Error(`schema validation failed for key "${storageKey}": ${issues}`)
+      }
+      return result.value
     }
     return parse ? parse(value) : value
   } catch (error) {
@@ -151,30 +158,50 @@ function useServerState<T>(
     writeDebounce: undefined,
     hydrate: 'immediate'
   }
-  const [read] = useState(initialValue, serverOptions)
+  // set only once a value was set to undefined, so other keys add nothing to the payload
+  const unset = key ? useNuxtState<boolean | undefined>(unsetKeyOf(key)) : undefined
+  // storage is read once per key per request: later calls reuse the shared
+  // value, including an undefined set on purpose (Nuxt re-runs init on undefined)
+  const readStored = () => useState(initialValue, serverOptions)[0].value as T
   const target = (
-    key ? useNuxtState<T>(payloadKeyOf(key), () => read.value as T) : ref(read.value)
+    key
+      ? useNuxtState<T>(payloadKeyOf(key), () => (unset?.value ? undefined : readStored()) as T)
+      : ref(readStored())
   ) as Ref<T>
   const storage = resolveStorage(options)
   const storageKey = options.storageKey ?? ''
 
-  const persist = (value: T) => {
+  const writeFailed = (error: unknown) => {
+    if (options.onError) options.onError(error, 'write')
+    else console.warn(`[nuxt-smart-state] write failed for key "${storageKey}"`, error)
+  }
+  // like vue-smart-state on the client, a write that changes nothing is
+  // skipped (no Set-Cookie); with a ttl it still goes out, to renew it
+  const remove = () => {
     if (!storage) return
     try {
-      if (value === undefined) storage.removeItem(storageKey)
-      else storage.setItem(storageKey, encodeFor(toRaw(value) as T, options))
+      if (storage.getItem(storageKey) !== null) storage.removeItem(storageKey)
     } catch (error) {
-      if (options.onError) options.onError(error, 'write')
-      else console.warn(`[nuxt-smart-state] write failed for key "${storageKey}"`, error)
+      writeFailed(error)
+    }
+  }
+  const persist = (value: T) => {
+    if (!storage) return
+    if (value === undefined) return remove()
+    try {
+      const raw = encodeFor(toRaw(value) as T, options)
+      if (options.ttl === undefined && storage.getItem(storageKey) === raw) return
+      storage.setItem(storageKey, raw)
+    } catch (error) {
+      writeFailed(error)
     }
   }
 
-  const unset = key ? useNuxtState<boolean>(unsetKeyOf(key), () => false) : undefined
   const state = computed<T>({
     get: () => target.value,
     set: (value) => {
       target.value = value
-      if (unset) unset.value = value === undefined
+      if (unset && (value === undefined || unset.value)) unset.value = value === undefined
       persist(value)
     }
   })
@@ -187,12 +214,8 @@ function useServerState<T>(
     },
     clear: () => {
       target.value = clone(initialValue)
-      if (!storage) return
-      try {
-        storage.removeItem(storageKey)
-      } catch (error) {
-        options.onError?.(error, 'write')
-      }
+      if (unset?.value) unset.value = false
+      remove()
     },
     flush: () => {}
   }
@@ -223,11 +246,15 @@ function useClientState<T>(
   const storage = resolveStorage(options)
   const storageKey = options.storageKey ?? ''
   const prerendered = Boolean((nuxtApp.payload as { prerenderedAt?: unknown } | undefined)?.prerenderedAt)
+  // hydrate: 'mounted' asked for explicitly takes the same path: seeding the
+  // payload value into the state during setup would only be overwritten at
+  // mount, with vue-smart-state warning about a set during setup
   const defer =
     storage !== undefined &&
-    nuxtApp.isHydrating === true &&
-    (prerendered || !isServerReadable(storage)) &&
-    options.hydrate === undefined
+    ((nuxtApp.isHydrating === true &&
+      (prerendered || !isServerReadable(storage)) &&
+      options.hydrate === undefined) ||
+      (options.hydrate === 'mounted' && getCurrentInstance() !== null))
 
   const result = useState(initialValue, defer ? { ...options, hydrate: 'mounted' } : options)
   if (!key) return result
@@ -235,7 +262,7 @@ function useClientState<T>(
 
   const payload = useNuxtState<T | undefined>(payloadKeyOf(key))
   // the server set undefined on purpose: render that, not the initial value
-  const serverUnset = useNuxtState<boolean>(unsetKeyOf(key), () => false).value === true
+  const serverUnset = useNuxtState<boolean | undefined>(unsetKeyOf(key)).value === true
   const fromServer =
     payload.value === undefined ? undefined : validatePayload(payload.value as T, options)
   const seeded = serverUnset || (fromServer !== undefined && !sameJson(fromServer, initialValue))
@@ -332,11 +359,25 @@ interface SharedEntry {
 }
 const shared = new WeakMap<object, Map<string, SharedEntry>>()
 
+/** The module's defaults under the call's options; `persist` only for calls with a storageKey. */
+const withDefaults = <T>(
+  options: UseSmartStateOptions<T>,
+  defaults: SmartStateDefaults | undefined
+): UseSmartStateOptions<T> => {
+  if (!defaults) return options
+  const { persist, ...rest } = defaults
+  return {
+    ...rest,
+    ...(persist !== undefined && options.storageKey && { persist }),
+    ...options
+  } as UseSmartStateOptions<T>
+}
+
 export function useSmartState<T>(
   initialValue: T,
   options: UseSmartStateOptions<T> = {}
 ): UseStateReturn<T> {
-  const { payloadKey, ...rest } = options
+  const { payloadKey, ...rest } = withDefaults(options, configOf(tryUseNuxtApp()).defaults)
   const key = payloadKey === false ? undefined : payloadKey || rest.storageKey || undefined
 
   if (isServer) return useServerState(initialValue, rest, key)
@@ -345,7 +386,16 @@ export function useSmartState<T>(
   if (!key) return useClientState(initialValue, rest, undefined, nuxtApp)
 
   let instances = shared.get(nuxtApp)
-  if (!instances) shared.set(nuxtApp, (instances = new Map()))
+  if (!instances) {
+    const created = new Map<string, SharedEntry>()
+    shared.set(nuxtApp, (instances = created))
+    // one hook per app, not per key: hooks are never removed, so one per key
+    // would keep every released state alive for the app's whole life
+    nuxtApp.vueApp?.onUnmount?.(() => {
+      created.forEach((entry) => entry.scope.stop())
+      created.clear()
+    })
+  }
   const registry = instances
   let entry = registry.get(key)
   if (!entry) {
@@ -356,7 +406,6 @@ export function useSmartState<T>(
     const result = scope.run(() => useClientState(initialValue, rest, key, nuxtApp))!
     entry = { result: result as UseStateReturn<unknown>, scope, users: 0, pinned: false }
     registry.set(key, entry)
-    nuxtApp.vueApp?.onUnmount?.(() => scope.stop())
   }
   const current = entry
   if (getCurrentInstance()) {

@@ -185,4 +185,48 @@ describe('useSmartState (server persistence)', () => {
       hydrate: 'immediate'
     })
   })
+
+  it('clear() after setting undefined sends the initial value, not undefined, to the client', () => {
+    const [state, setState, { clear }] = useSmartState<string | undefined>('light', { payloadKey: 'theme' })
+    setState(undefined)
+    clear()
+    expect(state.value).toBe('light')
+    expect(payload.get('smart-state:theme')?.value).toBe('light')
+    expect(payload.get('smart-state:theme:unset')?.value).not.toBe(true)
+  })
+
+  it('keeps a value set to undefined for a later call with the same key', () => {
+    const storage = memoryStorage({ theme: '"dark"' })
+    const options = { persist: true, storageKey: 'theme', storage }
+    const [a, setA] = useSmartState<string | undefined>('light', options)
+    setA(undefined)
+    const [b] = useSmartState<string | undefined>('light', options)
+    expect(b.value).toBeUndefined()
+    expect(a.value).toBeUndefined()
+    expect(payload.get('smart-state:theme:unset')?.value).toBe(true)
+  })
+
+  it('adds no unset marker to the payload unless a value was set to undefined', () => {
+    const [, setTheme] = useSmartState('light', { payloadKey: 'theme' })
+    setTheme('dark')
+    expect(payload.has('smart-state:theme:unset')).toBe(false)
+  })
+
+  it('reads the storage once per key per request', () => {
+    const options = { persist: true, storageKey: 'theme', storage: memoryStorage({ theme: '"dark"' }) }
+    vi.mocked(useState).mockClear()
+    useSmartState('light', options)
+    const [theme] = useSmartState('light', options)
+    expect(theme.value).toBe('dark')
+    expect(useState).toHaveBeenCalledTimes(1)
+  })
+
+  it('applies the defaults from nuxt.config on the server too', () => {
+    resetNuxtApp({ smartState: { defaults: { persist: true } } })
+    const storage = memoryStorage()
+    const [, setTheme] = useSmartState('light', { storageKey: 'theme', storage })
+    setTheme('dark')
+    expect(storage.getItem('theme')).toBe('"dark"')
+  })
 })
+
