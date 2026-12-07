@@ -51,7 +51,7 @@ const [banner] = useSmartState(true, { storageKey: 'banner', storage: useCookieS
 ```
 
 - `defaults` takes the options that can live in a config file: `persist`, `storageType`, `syncTabs`, `ttl`, `writeDebounce`, `hydrate`, `deepWatch`, `shallow` and `mergeDefaults` (`true`/`false`). A default `persist` applies only to calls with a `storageKey`, so state without one stays in memory, without a warning.
-- `cookie` takes the `useCookieStorage()` options: `days`, `path`, `sameSite`, `secure`.
+- `cookie` takes the `useCookieStorage()` options: `days`, `path`, `domain`, `sameSite`, `secure`.
 
 The options travel in the public runtime config, so an environment variable can change them per deploy, for the keys set in `nuxt.config`: with `secure: false` above, `NUXT_PUBLIC_SMART_STATE_COOKIE_SECURE=true` turns on secure cookies in production only.
 
@@ -74,7 +74,7 @@ const [theme, setTheme] = useSmartState<'light' | 'dark'>('light', {
 - **On the server** it reads the cookies of the incoming request and answers every write with a `Set-Cookie` header. It needs the request, so call it where the Nuxt context is available (setup, plugins, route middleware).
 - **On the client** it is vue-smart-state's `cookieStorage()` over `document.cookie`, so it keeps working after the component that created it is gone (a debounced write still lands after navigating away).
 
-It takes the same options as `cookieStorage` (`days`, `path`, `sameSite`, `secure`) and writes the same format — cookie name and value both `encodeURIComponent`-encoded — so either can read what the other wrote.
+It takes the same options as `cookieStorage` (`days`, `path`, `domain`, `sameSite`, `secure`; `domain: '.example.com'` shares the cookie with subdomains) and writes the same format — cookie name and value both `encodeURIComponent`-encoded — so either can read what the other wrote.
 
 The plain `cookieStorage()` is auto-imported too, but the server cannot read it: a page using it renders the initial value and switches to the cookie value after hydration (a flash). Use it for client-only state; use `useCookieStorage()` whenever the server should render the stored value.
 
