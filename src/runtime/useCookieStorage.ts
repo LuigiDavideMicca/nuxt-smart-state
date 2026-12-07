@@ -3,19 +3,25 @@ import { getRequestHeader, setCookie, type H3Event } from 'h3'
 import { cookieStorage, type CookieStorageOptions, type StorageLike } from 'vue-smart-state'
 import { configOf, isServer, markServerReadable } from './shared'
 
-const readCookie = (header: string | undefined, key: string): string | null => {
-  if (!header) return null
-  const prefix = `${encodeURIComponent(key)}=`
+/** The request cookies by encoded name, values decoded; the first of a repeated name wins, as browsers send the most specific path first. */
+const parseCookies = (header: string | undefined): Map<string, string | null> => {
+  const cookies = new Map<string, string | null>()
+  if (!header) return cookies
   for (const part of header.split(';')) {
     const trimmed = part.trim()
-    if (!trimmed.startsWith(prefix)) continue
+    const eq = trimmed.indexOf('=')
+    if (eq < 1) continue
+    const name = trimmed.slice(0, eq)
+    if (cookies.has(name)) continue
+    let value: string | null
     try {
-      return decodeURIComponent(trimmed.slice(prefix.length))
+      value = decodeURIComponent(trimmed.slice(eq + 1))
     } catch {
-      return null
+      value = null
     }
+    cookies.set(name, value)
   }
-  return null
+  return cookies
 }
 
 // one storage per options on the client, so same-tab instances of a key find each other
@@ -25,6 +31,11 @@ type WrittenCookies = Map<string, string | null>
 const writtenIn = (event: H3Event): WrittenCookies => {
   const context = event.context as { smartStateCookies?: WrittenCookies }
   return (context.smartStateCookies ??= new Map())
+}
+// the Cookie header is parsed once per request, not once per read
+const requestCookies = (event: H3Event): Map<string, string | null> => {
+  const context = event.context as { smartStateRequestCookies?: Map<string, string | null> }
+  return (context.smartStateRequestCookies ??= parseCookies(getRequestHeader(event, 'cookie')))
 }
 
 /**
@@ -72,7 +83,7 @@ export function useCookieStorage(options: CookieStorageOptions = {}): StorageLik
       if (!event) return null
       const written = writtenIn(event)
       if (written.has(key)) return written.get(key) ?? null
-      return readCookie(getRequestHeader(event, 'cookie'), key)
+      return requestCookies(event).get(encodeURIComponent(key)) ?? null
     },
     setItem: (key, value) => write(key, value),
     removeItem: (key) => write(key, null)

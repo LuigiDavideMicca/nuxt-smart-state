@@ -134,5 +134,13 @@ describe('useCookieStorage (server)', () => {
     expect(theme).toContain('Secure')
     expect(locale).toMatch(/^locale=%22it%22; Max-Age=172800; /)
   })
+
+  it('reads the first of repeated cookies, and ignores malformed ones', () => {
+    request(`theme=%22dark%22; broken=%E0%A4%A; theme=%22light%22; =x; flag`)
+    const storage = useCookieStorage()
+    expect(storage.getItem('theme')).toBe('"dark"')
+    expect(storage.getItem('broken')).toBeNull()
+    expect(storage.getItem('flag')).toBeNull()
+  })
 })
 
