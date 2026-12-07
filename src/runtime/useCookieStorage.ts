@@ -32,7 +32,11 @@ type HeaderValue = string | number | readonly string[] | undefined
 interface NodeRequestEvent {
   node: {
     req: { headers: Record<string, string | string[] | undefined> }
-    res: { getHeader(name: string): HeaderValue; setHeader(name: string, value: string[]): unknown }
+    res: {
+      getHeader(name: string): HeaderValue
+      setHeader(name: string, value: string[]): unknown
+      appendHeader?(name: string, value: string): unknown
+    }
   }
   context: Record<string, unknown>
 }
@@ -82,9 +86,18 @@ const cookieIdentity = (setCookie: string): string => {
 }
 
 /** Appends a Set-Cookie, replacing one already in the response for the same cookie. */
-const appendSetCookie = (event: RequestEvent, cookie: string) => {
+const appendSetCookie = (event: RequestEvent, name: string, cookie: string) => {
+  const existing = readSetCookies(event)
+  // the common case, no Set-Cookie for this name yet: append without re-parsing the others
+  const prefix = `${name}=`
+  if (!existing.some((line) => line.startsWith(prefix))) {
+    if (isWebEvent(event)) event.res.headers.append('set-cookie', cookie)
+    else if (event.node.res.appendHeader) event.node.res.appendHeader('set-cookie', cookie)
+    else writeSetCookies(event, [...existing, cookie])
+    return
+  }
   const identity = cookieIdentity(cookie)
-  writeSetCookies(event, [...readSetCookies(event).filter((existing) => cookieIdentity(existing) !== identity), cookie])
+  writeSetCookies(event, [...existing.filter((line) => cookieIdentity(line) !== identity), cookie])
 }
 
 // a header value: no control characters, so an option cannot split the header
@@ -155,7 +168,7 @@ export function useCookieStorage(options: CookieStorageOptions = {}): StorageLik
     if (secure || site === 'none') cookie += '; Secure'
     cookie += `; SameSite=${site === 'strict' ? 'Strict' : site === 'none' ? 'None' : 'Lax'}`
     writtenIn(event).set(key, value)
-    appendSetCookie(event, cookie)
+    appendSetCookie(event, name, cookie)
   }
 
   return markServerReadable({
