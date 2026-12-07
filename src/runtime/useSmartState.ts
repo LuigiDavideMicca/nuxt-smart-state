@@ -187,11 +187,13 @@ function useServerState<T>(
     },
     clear: () => {
       target.value = clone(initialValue)
+      if (unset) unset.value = false
       if (!storage) return
       try {
         storage.removeItem(storageKey)
       } catch (error) {
-        options.onError?.(error, 'write')
+        if (options.onError) options.onError(error, 'write')
+        else console.warn(`[nuxt-smart-state] write failed for key "${storageKey}"`, error)
       }
     },
     flush: () => {}

@@ -185,4 +185,13 @@ describe('useSmartState (server persistence)', () => {
       hydrate: 'immediate'
     })
   })
+
+  it('clear() after setting undefined sends the initial value, not undefined, to the client', () => {
+    const [state, setState, { clear }] = useSmartState<string | undefined>('light', { payloadKey: 'theme' })
+    setState(undefined)
+    clear()
+    expect(state.value).toBe('light')
+    expect(payload.get('smart-state:theme')?.value).toBe('light')
+    expect(payload.get('smart-state:theme:unset')?.value).not.toBe(true)
+  })
 })
