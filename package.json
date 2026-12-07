@@ -63,11 +63,11 @@
   },
   "dependencies": {
     "@nuxt/kit": "^3.15.0 || ^4.0.0",
-    "h3": "^1.13.0",
     "vue-smart-state": "^0.3.0"
   },
   "devDependencies": {
     "@nuxt/module-builder": "^1.0.4",
+    "h3": "^1.15.11",
     "happy-dom": "^21.0.4",
     "nuxt": "^4.7.1",
     "typescript": "^6",

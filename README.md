@@ -71,7 +71,7 @@ const [theme, setTheme] = useSmartState<'light' | 'dark'>('light', {
 
 `useCookieStorage()` (auto-imported) is a `StorageLike` the server can read:
 
-- **On the server** it reads the cookies of the incoming request and answers every write with a `Set-Cookie` header. It needs the request, so call it where the Nuxt context is available (setup, plugins, route middleware).
+- **On the server** it reads the cookies of the incoming request and answers every write with a `Set-Cookie` header. It needs the request, so call it where the Nuxt context is available (setup, plugins, route middleware). It works on Nitro 2 (h3 v1) and Nitro 3 (h3 v2, web `Request`/`Response`), and writes a cookie once per response: a later write for the same name, domain and path replaces the earlier `Set-Cookie`.
 - **On the client** it is vue-smart-state's `cookieStorage()` over `document.cookie`, so it keeps working after the component that created it is gone (a debounced write still lands after navigating away).
 
 It takes the same options as `cookieStorage` (`days`, `path`, `domain`, `sameSite`, `secure`; `domain: '.example.com'` shares the cookie with subdomains) and writes the same format — cookie name and value both `encodeURIComponent`-encoded — so either can read what the other wrote.

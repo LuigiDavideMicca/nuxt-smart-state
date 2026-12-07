@@ -1,5 +1,4 @@
 import { tryUseNuxtApp, useRequestEvent } from '#app'
-import { getRequestHeader, setCookie, type H3Event } from 'h3'
 import { cookieStorage, type CookieStorageOptions, type StorageLike } from 'vue-smart-state'
 import { configOf, isServer, markServerReadable } from './shared'
 
@@ -24,18 +23,89 @@ const parseCookies = (header: string | undefined): Map<string, string | null> =>
   return cookies
 }
 
+/**
+ * The parts of a request event used here, on Nitro 2 (h3 v1: node `req`/`res`)
+ * and Nitro 3 (h3 v2 and Nuxt's web `RequestEvent`: a web `Request` and response
+ * `Headers`). Both carry `context`.
+ */
+type HeaderValue = string | number | readonly string[] | undefined
+interface NodeRequestEvent {
+  node: {
+    req: { headers: Record<string, string | string[] | undefined> }
+    res: { getHeader(name: string): HeaderValue; setHeader(name: string, value: string[]): unknown }
+  }
+  context: Record<string, unknown>
+}
+interface WebRequestEvent {
+  req: { headers: Headers }
+  res: { headers: Headers }
+  context: Record<string, unknown>
+}
+type RequestEvent = NodeRequestEvent | WebRequestEvent
+
+// an h3 v2 event on node can carry a `node` too, so look for the web request first
+const isWebEvent = (event: RequestEvent): event is WebRequestEvent =>
+  typeof (event as Partial<WebRequestEvent>).req?.headers?.get === 'function'
+
+const readCookieHeader = (event: RequestEvent): string | undefined => {
+  if (isWebEvent(event)) return event.req.headers.get('cookie') ?? undefined
+  const header = event.node.req.headers.cookie
+  return Array.isArray(header) ? header.join('; ') : header
+}
+
+const readSetCookies = (event: RequestEvent): string[] =>
+  isWebEvent(event)
+    ? event.res.headers.getSetCookie()
+    : [event.node.res.getHeader('set-cookie') ?? []].flat().map(String)
+
+const writeSetCookies = (event: RequestEvent, cookies: string[]) => {
+  if (isWebEvent(event)) {
+    event.res.headers.delete('set-cookie')
+    for (const cookie of cookies) event.res.headers.append('set-cookie', cookie)
+  } else {
+    event.node.res.setHeader('set-cookie', cookies)
+  }
+}
+
+/** Which cookie a Set-Cookie line sets: name, domain and path, as browsers tell cookies apart. */
+const cookieIdentity = (setCookie: string): string => {
+  const [pair = '', ...attributes] = setCookie.split(';')
+  let domain = ''
+  let path = '/'
+  for (const attribute of attributes) {
+    const eq = attribute.indexOf('=')
+    const name = attribute.slice(0, eq).trim().toLowerCase()
+    if (name === 'domain') domain = attribute.slice(eq + 1).trim()
+    else if (name === 'path') path = attribute.slice(eq + 1).trim()
+  }
+  return [pair.slice(0, pair.indexOf('=')).trim(), domain, path].join(';')
+}
+
+/** Appends a Set-Cookie, replacing one already in the response for the same cookie. */
+const appendSetCookie = (event: RequestEvent, cookie: string) => {
+  const identity = cookieIdentity(cookie)
+  writeSetCookies(event, [...readSetCookies(event).filter((existing) => cookieIdentity(existing) !== identity), cookie])
+}
+
+// a header value: no control characters, so an option cannot split the header
+const headerSafe = /^[\t\u0020-\u007e\u0080-\u00ff]+$/
+const checked = (option: string, value: string): string => {
+  if (!headerSafe.test(value)) throw new TypeError(`cookie option ${option} is invalid: ${value}`)
+  return value
+}
+
 // one storage per options on the client, so same-tab instances of a key find each other
 const clientStorages = new Map<string, StorageLike>()
 
 type WrittenCookies = Map<string, string | null>
-const writtenIn = (event: H3Event): WrittenCookies => {
+const writtenIn = (event: RequestEvent): WrittenCookies => {
   const context = event.context as { smartStateCookies?: WrittenCookies }
   return (context.smartStateCookies ??= new Map())
 }
 // the Cookie header is parsed once per request, not once per read
-const requestCookies = (event: H3Event): Map<string, string | null> => {
+const requestCookies = (event: RequestEvent): Map<string, string | null> => {
   const context = event.context as { smartStateRequestCookies?: Map<string, string | null> }
-  return (context.smartStateRequestCookies ??= parseCookies(getRequestHeader(event, 'cookie')))
+  return (context.smartStateRequestCookies ??= parseCookies(readCookieHeader(event)))
 }
 
 /**
@@ -65,25 +135,27 @@ export function useCookieStorage(options: CookieStorageOptions = {}): StorageLik
     return storage
   }
 
-  // Nuxt 4.7 types this as a union ready for Nitro 3; on Nitro 2 (the default)
-  // it is the h3 v1 event the cookie helpers expect
-  const event = useRequestEvent() as H3Event | undefined
+  // Nuxt types this as a union of Nitro 2's h3 v1 event and Nitro 3's web event;
+  // only the parts both share, or that are told apart above, are used
+  const event = useRequestEvent() as unknown as RequestEvent | undefined
   const write = (key: string, value: string | null) => {
     if (!event) return
+    const name = encodeURIComponent(key)
+    const encoded = value === null ? '' : encodeURIComponent(value)
     // like the client: a cookie the browser would drop reaches onError instead
-    if (value !== null && encodeURIComponent(key).length + 1 + encodeURIComponent(value).length > 4096) {
+    if (value !== null && name.length + 1 + encoded.length > 4096) {
       throw new Error(`cookie "${key}" is over the 4096-byte limit`)
     }
+    const maxAge = value === null ? 0 : Math.round(days * 86_400)
+    const expires = value === null ? new Date(0) : new Date(Date.now() + days * 86_400_000)
+    let cookie = `${name}=${encoded}; Max-Age=${maxAge}`
+    if (domain) cookie += `; Domain=${checked('domain', domain)}`
+    cookie += `; Path=${checked('path', path)}; Expires=${expires.toUTCString()}`
+    const site = String(sameSite).toLowerCase()
+    if (secure || site === 'none') cookie += '; Secure'
+    cookie += `; SameSite=${site === 'strict' ? 'Strict' : site === 'none' ? 'None' : 'Lax'}`
     writtenIn(event).set(key, value)
-    setCookie(event, encodeURIComponent(key), value ?? '', {
-      encode: encodeURIComponent,
-      maxAge: value === null ? 0 : Math.round(days * 86_400),
-      expires: value === null ? new Date(0) : new Date(Date.now() + days * 86_400_000),
-      path,
-      ...(domain && { domain }),
-      sameSite,
-      secure: secure || sameSite === 'none'
-    })
+    appendSetCookie(event, cookie)
   }
 
   return markServerReadable({

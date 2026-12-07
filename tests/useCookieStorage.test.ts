@@ -2,7 +2,7 @@
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
 import { createEvent, type H3Event } from 'h3'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { useState } from 'vue-smart-state'
 import { resetNuxtApp } from './nuxt-app'
@@ -26,6 +26,36 @@ describe('useCookieStorage (server)', () => {
     const event = request()
     useCookieStorage({ domain: '.example.com' }).setItem('theme', '"dark"')
     expect(setCookies(event)).toEqual([expect.stringMatching(/; Domain=\.example\.com/)])
+  })
+
+  it('serializes Set-Cookie with every attribute, in the order browsers have always received', () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 0, 1) })
+    try {
+      const event = request()
+      useCookieStorage({ days: 1, path: '/app', domain: '.example.com', sameSite: 'strict', secure: true }).setItem(
+        'my theme',
+        '"dark"'
+      )
+      useCookieStorage().removeItem('locale')
+      expect(setCookies(event)).toEqual([
+        'my%20theme=%22dark%22; Max-Age=86400; Domain=.example.com; Path=/app; Expires=Fri, 02 Jan 2026 00:00:00 GMT; Secure; SameSite=Strict',
+        'locale=; Max-Age=0; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax'
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('replaces an earlier Set-Cookie for the same cookie, keeping the others of the response', () => {
+    const event = request()
+    event.node.res.setHeader('set-cookie', ['session=abc; Path=/; HttpOnly', 'theme=old; Path=/'])
+    useCookieStorage().setItem('theme', '"dark"')
+    useCookieStorage({ path: '/app' }).setItem('theme', '"sepia"')
+    expect(setCookies(event)).toEqual([
+      'session=abc; Path=/; HttpOnly',
+      expect.stringMatching(/^theme=%22dark%22; .*Path=\/;/),
+      expect.stringMatching(/^theme=%22sepia%22; .*Path=\/app;/)
+    ])
   })
 
   it('throws for a value over the cookie limit instead of sending it', () => {
@@ -156,3 +186,86 @@ describe('useCookieStorage (server)', () => {
   })
 })
 
+
+// Nitro 3 (h3 v2) and Nuxt's web RequestEvent: a web Request and response Headers
+interface WebEvent {
+  req: Request
+  url: URL
+  res: { status?: number; headers: Headers }
+  context: Record<string, unknown>
+}
+const webRequest = (cookie?: string, extra: object = {}): WebEvent => {
+  const url = new URL('http://127.0.0.1/')
+  const event = {
+    req: new Request(url, { headers: cookie ? { cookie } : {} }),
+    url,
+    res: { headers: new Headers() },
+    context: {},
+    ...extra
+  }
+  resetNuxtApp({ event })
+  return event
+}
+
+describe('useCookieStorage (server, web request event)', () => {
+  it('reads the request cookies', () => {
+    webRequest(`other=1; theme=${encodeURIComponent('"dark"')}`)
+    const storage = useCookieStorage()
+    expect(storage.getItem('theme')).toBe('"dark"')
+    expect(storage.getItem('missing')).toBeNull()
+  })
+
+  it('answers a write with Set-Cookie on the response headers, in the same format', () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 0, 1) })
+    try {
+      const event = webRequest()
+      const storage = useCookieStorage({ days: 1, domain: '.example.com' })
+      storage.setItem('my theme', '"dark"')
+      expect(storage.getItem('my theme')).toBe('"dark"')
+      expect(event.res.headers.getSetCookie()).toEqual([
+        'my%20theme=%22dark%22; Max-Age=86400; Domain=.example.com; Path=/; Expires=Fri, 02 Jan 2026 00:00:00 GMT; SameSite=Lax'
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('removeItem deletes the cookie', () => {
+    const event = webRequest(`theme=${encodeURIComponent('"dark"')}`)
+    const storage = useCookieStorage()
+    storage.removeItem('theme')
+    expect(storage.getItem('theme')).toBeNull()
+    expect(event.res.headers.getSetCookie()).toEqual([expect.stringMatching(/^theme=; Max-Age=0; /)])
+  })
+
+  it('sends one Set-Cookie per cookie, alongside the others of the response', () => {
+    const event = webRequest()
+    event.res.headers.append('set-cookie', 'session=abc; Path=/; HttpOnly')
+    useCookieStorage().setItem('theme', '"dark"')
+    useCookieStorage().setItem('locale', '"it"')
+    useCookieStorage({ days: 1 }).setItem('theme', '"sepia"')
+    expect(event.res.headers.getSetCookie()).toEqual([
+      'session=abc; Path=/; HttpOnly',
+      expect.stringMatching(/^locale=%22it%22; /),
+      expect.stringMatching(/^theme=%22sepia%22; Max-Age=86400; /)
+    ])
+  })
+
+  it('uses the web request when the event also carries a node compatibility layer', () => {
+    const nodeRes = { getHeader: () => undefined, setHeader: vi.fn() }
+    const event = webRequest('theme=%22dark%22', { node: { req: { headers: {} }, res: nodeRes } })
+    const storage = useCookieStorage()
+    expect(storage.getItem('theme')).toBe('"dark"')
+    storage.setItem('theme', '"sepia"')
+    expect(event.res.headers.getSetCookie()).toEqual([expect.stringMatching(/^theme=%22sepia%22; /)])
+    expect(nodeRes.setHeader).not.toHaveBeenCalled()
+  })
+
+  it('lets useSmartState render the cookie value and write it back', () => {
+    const event = webRequest(`theme=${encodeURIComponent('"dark"')}`)
+    const [theme, setTheme] = useSmartState('light', { persist: true, storageKey: 'theme', storage: useCookieStorage() })
+    expect(theme.value).toBe('dark')
+    setTheme('sepia')
+    expect(event.res.headers.getSetCookie()).toEqual([expect.stringMatching(/^theme=%22sepia%22; /)])
+  })
+})
