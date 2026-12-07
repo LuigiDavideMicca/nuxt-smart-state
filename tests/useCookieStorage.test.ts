@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import { useState } from 'vue-smart-state'
 import { resetNuxtApp } from './nuxt-app'
+import { useSmartState } from '../src/runtime/useSmartState'
 
 import { useCookieStorage } from '../src/runtime/useCookieStorage'
 
@@ -91,5 +92,34 @@ describe('useCookieStorage (server)', () => {
     setTheme('sepia')
     await nextTick()
     expect(setCookies(event)).toEqual([expect.stringMatching(/^theme=%22sepia%22; /)])
+  })
+
+  it('sends no Set-Cookie when useSmartState sets the value the request already carries', () => {
+    const event = request(`theme=${encodeURIComponent('"dark"')}`)
+    const options = { persist: true, storageKey: 'theme', storage: useCookieStorage() }
+    const [, setTheme, { reset }] = useSmartState('light', options)
+    setTheme('dark')
+    expect(setCookies(event)).toEqual([])
+    reset()
+    expect(setCookies(event)).toEqual([expect.stringMatching(/^theme=%22light%22; /)])
+  })
+
+  it('sends no Set-Cookie when useSmartState clears a cookie the request does not carry', () => {
+    const event = request()
+    const [, setTheme, { clear }] = useSmartState<string | undefined>('light', {
+      persist: true,
+      storageKey: 'theme',
+      storage: useCookieStorage()
+    })
+    clear()
+    setTheme(undefined)
+    expect(setCookies(event)).toEqual([])
+  })
+
+  it('still renews a ttl cookie set to the value it already holds', () => {
+    const event = request(`draft=${encodeURIComponent(JSON.stringify({ __vss: 1, value: '"x"', expires: Date.now() + 1000 }))}`)
+    const [, setDraft] = useSmartState('', { persist: true, storageKey: 'draft', storage: useCookieStorage(), ttl: 60_000 })
+    setDraft('x')
+    expect(setCookies(event)).toEqual([expect.stringMatching(/^draft=/)])
   })
 })

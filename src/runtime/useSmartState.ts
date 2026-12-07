@@ -158,14 +158,29 @@ function useServerState<T>(
   const storage = resolveStorage(options)
   const storageKey = options.storageKey ?? ''
 
-  const persist = (value: T) => {
+  const writeFailed = (error: unknown) => {
+    if (options.onError) options.onError(error, 'write')
+    else console.warn(`[nuxt-smart-state] write failed for key "${storageKey}"`, error)
+  }
+  // like vue-smart-state on the client, a write that changes nothing is
+  // skipped (no Set-Cookie); with a ttl it still goes out, to renew it
+  const remove = () => {
     if (!storage) return
     try {
-      if (value === undefined) storage.removeItem(storageKey)
-      else storage.setItem(storageKey, encodeFor(toRaw(value) as T, options))
+      if (storage.getItem(storageKey) !== null) storage.removeItem(storageKey)
     } catch (error) {
-      if (options.onError) options.onError(error, 'write')
-      else console.warn(`[nuxt-smart-state] write failed for key "${storageKey}"`, error)
+      writeFailed(error)
+    }
+  }
+  const persist = (value: T) => {
+    if (!storage) return
+    if (value === undefined) return remove()
+    try {
+      const raw = encodeFor(toRaw(value) as T, options)
+      if (options.ttl === undefined && storage.getItem(storageKey) === raw) return
+      storage.setItem(storageKey, raw)
+    } catch (error) {
+      writeFailed(error)
     }
   }
 
@@ -188,13 +203,7 @@ function useServerState<T>(
     clear: () => {
       target.value = clone(initialValue)
       if (unset) unset.value = false
-      if (!storage) return
-      try {
-        storage.removeItem(storageKey)
-      } catch (error) {
-        if (options.onError) options.onError(error, 'write')
-        else console.warn(`[nuxt-smart-state] write failed for key "${storageKey}"`, error)
-      }
+      remove()
     },
     flush: () => {}
   }
