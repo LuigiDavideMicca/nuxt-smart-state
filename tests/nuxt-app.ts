@@ -5,10 +5,13 @@ import { ref, type Ref } from 'vue'
 export const payload = new Map<string, Ref<unknown>>()
 
 type Hook = () => void
+/** Callbacks registered with the Vue app's onUnmount, as Nuxt's vueApp keeps them. */
+export const unmountHooks: Hook[] = []
 const createNuxtApp = (isHydrating: boolean, prerendered = false) => {
   const hooks = new Map<string, Hook[]>()
   return {
     isHydrating,
+    vueApp: { onUnmount: (hook: Hook) => void unmountHooks.push(hook) },
     payload: prerendered ? { prerenderedAt: Date.now() } : {},
     hooks: {
       hookOnce: (name: string, hook: Hook) => {
@@ -32,6 +35,7 @@ export const resetNuxtApp = ({
   event
 }: { hydrating?: boolean; prerendered?: boolean; event?: unknown } = {}) => {
   payload.clear()
+  unmountHooks.length = 0
   nuxtApp = createNuxtApp(hydrating, prerendered)
   requestEvent = event
 }

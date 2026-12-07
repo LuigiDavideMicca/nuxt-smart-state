@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createSSRApp, defineComponent, h, nextTick } from 'vue'
-import { finishHydration, payload, resetNuxtApp, seed } from './nuxt-app'
+import { createApp, createSSRApp, defineComponent, h, nextTick } from 'vue'
+import { finishHydration, payload, resetNuxtApp, seed, unmountHooks } from './nuxt-app'
 import { memoryStorage, stringSchema } from './helpers'
 import { cookieStorage, useSmartState } from '../src/runtime/useSmartState'
 import { useCookieStorage } from '../src/runtime/useCookieStorage'
@@ -326,5 +326,32 @@ describe('useSmartState (client semantics)', () => {
     resetNuxtApp()
     const [b] = useSmartState('light', { payloadKey: 'theme' })
     expect(b).not.toBe(a)
+  })
+
+  it('releases a dynamic key completely, leaving nothing behind on the app', async () => {
+    for (let id = 0; id < 20; id++) {
+      const app = createApp(
+        defineComponent({
+          setup() {
+            const [post] = useSmartState('', { payloadKey: `post-${id}` })
+            return () => h('p', post.value)
+          }
+        })
+      )
+      app.mount(document.createElement('div'))
+      app.unmount()
+    }
+    await nextTick()
+    expect(unmountHooks.length).toBeLessThanOrEqual(1)
+  })
+
+  it('stops every shared state when the app unmounts', async () => {
+    const [, setA] = useSmartState('light', { persist: true, storageKey: 'theme', writeDebounce: 1000 })
+    useSmartState('en', { persist: true, storageKey: 'locale' })
+    setA('dark')
+    await nextTick()
+    expect(localStorage.getItem('theme')).toBeNull()
+    unmountHooks.forEach((hook) => hook())
+    expect(localStorage.getItem('theme')).toBe('"dark"')
   })
 })

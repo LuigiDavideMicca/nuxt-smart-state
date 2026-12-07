@@ -347,7 +347,16 @@ export function useSmartState<T>(
   if (!key) return useClientState(initialValue, rest, undefined, nuxtApp)
 
   let instances = shared.get(nuxtApp)
-  if (!instances) shared.set(nuxtApp, (instances = new Map()))
+  if (!instances) {
+    const created = new Map<string, SharedEntry>()
+    shared.set(nuxtApp, (instances = created))
+    // one hook per app, not per key: hooks are never removed, so one per key
+    // would keep every released state alive for the app's whole life
+    nuxtApp.vueApp?.onUnmount?.(() => {
+      created.forEach((entry) => entry.scope.stop())
+      created.clear()
+    })
+  }
   const registry = instances
   let entry = registry.get(key)
   if (!entry) {
@@ -358,7 +367,6 @@ export function useSmartState<T>(
     const result = scope.run(() => useClientState(initialValue, rest, key, nuxtApp))!
     entry = { result: result as UseStateReturn<unknown>, scope, users: 0, pinned: false }
     registry.set(key, entry)
-    nuxtApp.vueApp?.onUnmount?.(() => scope.stop())
   }
   const current = entry
   if (getCurrentInstance()) {
