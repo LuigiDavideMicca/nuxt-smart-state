@@ -49,6 +49,14 @@ describe('useSmartState (client)', () => {
     expect(theme.value).toBe('light')
   })
 
+  it('reports a payload value the schema rejects to onError', async () => {
+    await seed('theme', 42)
+    const onError = vi.fn()
+    const [theme] = useSmartState('light', { payloadKey: 'theme', schema: stringSchema, onError })
+    expect(theme.value).toBe('light')
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/schema validation failed for key/) }), 'read')
+  })
+
   it('falls back to the initial value when parse throws on the payload', async () => {
     await seed('theme', 'bogus')
     const onError = vi.fn()

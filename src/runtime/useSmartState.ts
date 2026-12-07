@@ -123,7 +123,12 @@ const validatePayload = <T>(value: T, options: UseStateOptions<T>): T | undefine
         )
         return undefined
       }
-      return result.issues ? undefined : result.value
+      if (result.issues) {
+        // reported like vue-smart-state reports a stored value its schema rejects
+        const issues = result.issues.map((issue) => issue.message).join('; ')
+        throw new Error(`schema validation failed for key "${storageKey}": ${issues}`)
+      }
+      return result.value
     }
     return parse ? parse(value) : value
   } catch (error) {
