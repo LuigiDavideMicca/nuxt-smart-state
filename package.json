@@ -1,7 +1,7 @@
 {
   "name": "nuxt-smart-state",
   "version": "0.3.0",
-  "description": "Nuxt module for vue-smart-state: auto-imported, SSR-safe useSmartState composable with persistence, cookie storage without hydration flash, schema validation, versioned migrations, cross-tab sync, TTL and debounced writes.",
+  "description": "Nuxt 3/4 module for vue-smart-state: auto-imported, SSR-safe useSmartState composable with persistence, cookie storage without hydration flash, schema validation, versioned migrations, cross-tab sync, TTL and debounced writes, plus app-wide defaults in nuxt.config. Nitro 2 and 3.",
   "type": "module",
   "exports": {
     ".": {
@@ -27,16 +27,19 @@
     "nuxt3",
     "nuxt4",
     "nuxt-module",
+    "nitro",
     "vue",
     "state",
     "useState",
     "composable",
     "persistent",
     "localStorage",
+    "sessionStorage",
     "cookie",
     "cross-tab",
     "broadcastchannel",
     "ttl",
+    "debounce",
     "schema",
     "standard-schema",
     "zod",

@@ -1,6 +1,6 @@
 # nuxt-smart-state
 
-Nuxt 3/4 module for [`vue-smart-state`](https://github.com/LuigiDavideMicca/vue-smart-state): an auto-imported, SSR-safe `useSmartState` composable with persistence, cookie storage without hydration flash, schema validation (Standard Schema: Zod 4, Valibot, ArkType…), versioned migrations, cross-tab sync, TTL expiry and debounced writes. Zero configuration.
+Nuxt 3/4 module for [`vue-smart-state`](https://github.com/LuigiDavideMicca/vue-smart-state): an auto-imported, SSR-safe `useSmartState` composable with persistence, cookie storage without hydration flash, schema validation (Standard Schema: Zod 4, Valibot, ArkType…), versioned migrations, cross-tab sync, TTL expiry and debounced writes. No configuration needed; app-wide defaults go in `nuxt.config`.
 
 [![npm](https://img.shields.io/npm/v/nuxt-smart-state)](https://www.npmjs.com/package/nuxt-smart-state)
 [![license](https://img.shields.io/npm/l/nuxt-smart-state)](./LICENSE)
@@ -19,7 +19,7 @@ export default defineNuxtConfig({
 })
 ```
 
-Works with Nuxt 3.15+ and Nuxt 4. No configuration needed; the options below are optional.
+Works with Nuxt 3.15+ and Nuxt 4, on Nitro 2 and Nitro 3. It brings in `vue-smart-state` 0.4 as its only runtime dependency besides `@nuxt/kit` (no `h3`: it uses the request event Nuxt hands it). No configuration needed; the options below are optional.
 
 ## Module options
 
@@ -96,7 +96,7 @@ const [prefs, setPrefs, { reset, clear, flush }] = useSmartState({ compact: fals
 </script>
 ```
 
-Every [`vue-smart-state` option](https://github.com/LuigiDavideMicca/vue-smart-state#options) passes straight through: `persist`, `storageType`, `storage`, `ttl`, `writeDebounce`, `serializer`, `schema`, `parse`, `version`, `migrate`, `mergeDefaults`, `syncTabs` (incl. `'broadcast'`), `shallow`, `deepWatch`, `hydrate`, `onError`. The third tuple element holds the controls:
+Every [`vue-smart-state` option](https://github.com/LuigiDavideMicca/vue-smart-state#options) passes straight through: `persist`, `storageType`, `storage`, `ttl`, `writeDebounce`, `serializer`, `schema`, `parse`, `version`, `migrate`, `mergeDefaults`, `syncTabs` (incl. `'broadcast'`), `shallow`, `deepWatch`, `hydrate`, `onError`. `storageKey` is a plain string here, since it also keys the payload and the shared state (vue-smart-state's ref/getter keys are not supported). The third tuple element holds the controls:
 
 - `reset()` — back to the **initial value** you passed (persisted too),
 - `clear()` — removes the stored entry and goes back to the initial value,
