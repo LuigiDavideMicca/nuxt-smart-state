@@ -194,4 +194,15 @@ describe('useSmartState (server persistence)', () => {
     expect(payload.get('smart-state:theme')?.value).toBe('light')
     expect(payload.get('smart-state:theme:unset')?.value).not.toBe(true)
   })
+
+  it('keeps a value set to undefined for a later call with the same key', () => {
+    const storage = memoryStorage({ theme: '"dark"' })
+    const options = { persist: true, storageKey: 'theme', storage }
+    const [a, setA] = useSmartState<string | undefined>('light', options)
+    setA(undefined)
+    const [b] = useSmartState<string | undefined>('light', options)
+    expect(b.value).toBeUndefined()
+    expect(a.value).toBeUndefined()
+    expect(payload.get('smart-state:theme:unset')?.value).toBe(true)
+  })
 })

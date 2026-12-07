@@ -1,8 +1,8 @@
 // Stand-in for Nuxt's `#app` (aliased in vitest.config.ts): payload state,
 // a nuxtApp with isHydrating and hooks, and the current request event.
-import { ref, type Ref } from 'vue'
+import { computed, ref, shallowReactive, type Ref } from 'vue'
 
-export const payload = new Map<string, Ref<unknown>>()
+export const payload = shallowReactive(new Map<string, Ref<unknown>>())
 
 type Hook = () => void
 /** Callbacks registered with the Vue app's onUnmount, as Nuxt's vueApp keeps them. */
@@ -54,7 +54,17 @@ export const useNuxtApp = () => nuxtApp
 
 export const useRequestEvent = () => requestEvent
 
+// like Nuxt's: a ref onto the payload entry, which exists only once set; init
+// runs whenever the value is undefined
 export const useState = (key: string, init?: () => unknown) => {
-  if (!payload.has(key)) payload.set(key, ref(init?.()))
-  return payload.get(key)
+  const state = computed({
+    get: () => payload.get(key)?.value,
+    set: (next) => {
+      const entry = payload.get(key)
+      if (entry) entry.value = next
+      else payload.set(key, ref(next))
+    }
+  })
+  if (state.value === undefined && init) state.value = init()
+  return state
 }

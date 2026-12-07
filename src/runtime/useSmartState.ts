@@ -151,9 +151,13 @@ function useServerState<T>(
     writeDebounce: undefined,
     hydrate: 'immediate'
   }
+  const unset = key ? useNuxtState<boolean>(unsetKeyOf(key), () => false) : undefined
   const [read] = useState(initialValue, serverOptions)
+  // a later call must keep an undefined set on purpose (Nuxt re-runs init on undefined)
   const target = (
-    key ? useNuxtState<T>(payloadKeyOf(key), () => read.value as T) : ref(read.value)
+    key
+      ? useNuxtState<T>(payloadKeyOf(key), () => (unset?.value ? undefined : read.value) as T)
+      : ref(read.value)
   ) as Ref<T>
   const storage = resolveStorage(options)
   const storageKey = options.storageKey ?? ''
@@ -184,7 +188,6 @@ function useServerState<T>(
     }
   }
 
-  const unset = key ? useNuxtState<boolean>(unsetKeyOf(key), () => false) : undefined
   const state = computed<T>({
     get: () => target.value,
     set: (value) => {
