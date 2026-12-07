@@ -50,29 +50,37 @@ export function useCookieStorage(options: CookieStorageOptions = {}): StorageLik
   const {
     days = 365,
     path = '/',
+    domain,
     sameSite = 'lax',
     secure = false
   } = { ...configOf(tryUseNuxtApp()).cookie, ...options }
 
   if (!isServer) {
-    const id = JSON.stringify([days, path, sameSite, secure])
+    const id = JSON.stringify([days, path, domain, sameSite, secure])
     let storage = clientStorages.get(id)
     if (!storage) {
-      storage = markServerReadable(cookieStorage({ days, path, sameSite, secure }))
+      storage = markServerReadable(cookieStorage({ days, path, sameSite, secure, ...(domain && { domain }) }))
       clientStorages.set(id, storage)
     }
     return storage
   }
 
-  const event = useRequestEvent()
+  // Nuxt 4.7 types this as a union ready for Nitro 3; on Nitro 2 (the default)
+  // it is the h3 v1 event the cookie helpers expect
+  const event = useRequestEvent() as H3Event | undefined
   const write = (key: string, value: string | null) => {
     if (!event) return
+    // like the client: a cookie the browser would drop reaches onError instead
+    if (value !== null && encodeURIComponent(key).length + 1 + encodeURIComponent(value).length > 4096) {
+      throw new Error(`cookie "${key}" is over the 4096-byte limit`)
+    }
     writtenIn(event).set(key, value)
     setCookie(event, encodeURIComponent(key), value ?? '', {
       encode: encodeURIComponent,
       maxAge: value === null ? 0 : Math.round(days * 86_400),
       expires: value === null ? new Date(0) : new Date(Date.now() + days * 86_400_000),
       path,
+      ...(domain && { domain }),
       sameSite,
       secure: secure || sameSite === 'none'
     })

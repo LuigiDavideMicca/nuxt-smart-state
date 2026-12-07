@@ -22,6 +22,18 @@ const setCookies = (event: H3Event): string[] =>
   [event.node.res.getHeader('set-cookie') ?? []].flat().map(String)
 
 describe('useCookieStorage (server)', () => {
+  it('sends the domain option with Set-Cookie', () => {
+    const event = request()
+    useCookieStorage({ domain: '.example.com' }).setItem('theme', '"dark"')
+    expect(setCookies(event)).toEqual([expect.stringMatching(/; Domain=\.example\.com/)])
+  })
+
+  it('throws for a value over the cookie limit instead of sending it', () => {
+    const event = request()
+    expect(() => useCookieStorage().setItem('big', 'x'.repeat(5000))).toThrow(/4096/)
+    expect(setCookies(event)).toEqual([])
+  })
+
   it('returns null for a missing cookie', () => {
     request()
     expect(useCookieStorage().getItem('theme')).toBeNull()
