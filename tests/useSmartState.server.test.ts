@@ -205,4 +205,19 @@ describe('useSmartState (server persistence)', () => {
     expect(a.value).toBeUndefined()
     expect(payload.get('smart-state:theme:unset')?.value).toBe(true)
   })
+
+  it('adds no unset marker to the payload unless a value was set to undefined', () => {
+    const [, setTheme] = useSmartState('light', { payloadKey: 'theme' })
+    setTheme('dark')
+    expect(payload.has('smart-state:theme:unset')).toBe(false)
+  })
+
+  it('reads the storage once per key per request', () => {
+    const options = { persist: true, storageKey: 'theme', storage: memoryStorage({ theme: '"dark"' }) }
+    vi.mocked(useState).mockClear()
+    useSmartState('light', options)
+    const [theme] = useSmartState('light', options)
+    expect(theme.value).toBe('dark')
+    expect(useState).toHaveBeenCalledTimes(1)
+  })
 })

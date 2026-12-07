@@ -151,13 +151,15 @@ function useServerState<T>(
     writeDebounce: undefined,
     hydrate: 'immediate'
   }
-  const unset = key ? useNuxtState<boolean>(unsetKeyOf(key), () => false) : undefined
-  const [read] = useState(initialValue, serverOptions)
-  // a later call must keep an undefined set on purpose (Nuxt re-runs init on undefined)
+  // set only once a value was set to undefined, so other keys add nothing to the payload
+  const unset = key ? useNuxtState<boolean | undefined>(unsetKeyOf(key)) : undefined
+  // storage is read once per key per request: later calls reuse the shared
+  // value, including an undefined set on purpose (Nuxt re-runs init on undefined)
+  const readStored = () => useState(initialValue, serverOptions)[0].value as T
   const target = (
     key
-      ? useNuxtState<T>(payloadKeyOf(key), () => (unset?.value ? undefined : read.value) as T)
-      : ref(read.value)
+      ? useNuxtState<T>(payloadKeyOf(key), () => (unset?.value ? undefined : readStored()) as T)
+      : ref(readStored())
   ) as Ref<T>
   const storage = resolveStorage(options)
   const storageKey = options.storageKey ?? ''
@@ -192,7 +194,7 @@ function useServerState<T>(
     get: () => target.value,
     set: (value) => {
       target.value = value
-      if (unset) unset.value = value === undefined
+      if (unset && (value === undefined || unset.value)) unset.value = value === undefined
       persist(value)
     }
   })
@@ -205,7 +207,7 @@ function useServerState<T>(
     },
     clear: () => {
       target.value = clone(initialValue)
-      if (unset) unset.value = false
+      if (unset?.value) unset.value = false
       remove()
     },
     flush: () => {}
@@ -253,7 +255,7 @@ function useClientState<T>(
 
   const payload = useNuxtState<T | undefined>(payloadKeyOf(key))
   // the server set undefined on purpose: render that, not the initial value
-  const serverUnset = useNuxtState<boolean>(unsetKeyOf(key), () => false).value === true
+  const serverUnset = useNuxtState<boolean | undefined>(unsetKeyOf(key)).value === true
   const fromServer =
     payload.value === undefined ? undefined : validatePayload(payload.value as T, options)
   const seeded = serverUnset || (fromServer !== undefined && !sameJson(fromServer, initialValue))
