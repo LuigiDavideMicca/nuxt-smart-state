@@ -225,11 +225,15 @@ function useClientState<T>(
   const storage = resolveStorage(options)
   const storageKey = options.storageKey ?? ''
   const prerendered = Boolean((nuxtApp.payload as { prerenderedAt?: unknown } | undefined)?.prerenderedAt)
+  // hydrate: 'mounted' asked for explicitly takes the same path: seeding the
+  // payload value into the state during setup would only be overwritten at
+  // mount, with vue-smart-state warning about a set during setup
   const defer =
     storage !== undefined &&
-    nuxtApp.isHydrating === true &&
-    (prerendered || !isServerReadable(storage)) &&
-    options.hydrate === undefined
+    ((nuxtApp.isHydrating === true &&
+      (prerendered || !isServerReadable(storage)) &&
+      options.hydrate === undefined) ||
+      (options.hydrate === 'mounted' && getCurrentInstance() !== null))
 
   const result = useState(initialValue, defer ? { ...options, hydrate: 'mounted' } : options)
   if (!key) return result

@@ -249,6 +249,31 @@ describe('useSmartState (client hydration)', () => {
     expect(locale.value).toBe('en')
   })
 
+  it("hydrates with hydrate: 'mounted' without a mismatch or a spurious set-during-setup warning", async () => {
+    resetNuxtApp({ hydrating: true })
+    seed('locale', 'it')
+    localStorage.setItem('locale', '"fr"')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const container = document.createElement('div')
+    container.innerHTML = '<p>it</p>'
+    createSSRApp(
+      defineComponent({
+        setup() {
+          const [locale] = useSmartState('en', { persist: true, storageKey: 'locale', hydrate: 'mounted' })
+          return () => h('p', locale.value)
+        }
+      })
+    ).mount(container)
+    await nextTick()
+    const messages = [...warn.mock.calls, ...error.mock.calls].map((call) => String(call[0]))
+    warn.mockRestore()
+    error.mockRestore()
+    expect(messages.filter((message) => /hydration|during setup/i.test(message))).toEqual([])
+    expect(container.innerHTML).toBe('<p>fr</p>')
+    expect(localStorage.getItem('locale')).toBe('"fr"')
+  })
+
   it('setState during hydration starts from the server value', async () => {
     resetNuxtApp({ hydrating: true })
     seed('count', 5)
