@@ -1,7 +1,7 @@
-import { useRequestEvent } from '#app'
+import { tryUseNuxtApp, useRequestEvent } from '#app'
 import { getRequestHeader, setCookie, type H3Event } from 'h3'
 import { cookieStorage, type CookieStorageOptions, type StorageLike } from 'vue-smart-state'
-import { isServer, markServerReadable } from './shared'
+import { configOf, isServer, markServerReadable } from './shared'
 
 const readCookie = (header: string | undefined, key: string): string | null => {
   if (!header) return null
@@ -33,9 +33,15 @@ const writtenIn = (event: H3Event): WrittenCookies => {
  * vue-smart-state's `cookieStorage` (`document.cookie`). Same name and value
  * encoding on both sides, so either can read what the other wrote.
  * Call it during setup (or anywhere with the Nuxt context) on the server.
+ * Options not given come from the module's `cookie` options in nuxt.config.
  */
 export function useCookieStorage(options: CookieStorageOptions = {}): StorageLike {
-  const { days = 365, path = '/', sameSite = 'lax', secure = false } = options
+  const {
+    days = 365,
+    path = '/',
+    sameSite = 'lax',
+    secure = false
+  } = { ...configOf(tryUseNuxtApp()).cookie, ...options }
 
   if (!isServer) {
     const id = JSON.stringify([days, path, sameSite, secure])

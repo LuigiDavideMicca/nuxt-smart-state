@@ -122,4 +122,17 @@ describe('useCookieStorage (server)', () => {
     setDraft('x')
     expect(setCookies(event)).toEqual([expect.stringMatching(/^draft=/)])
   })
+
+  it('takes its defaults from the module options, the call winning', () => {
+    const event = request()
+    resetNuxtApp({ event, smartState: { cookie: { days: 1, secure: true, path: '/app' } } })
+    useCookieStorage().setItem('theme', '"dark"')
+    useCookieStorage({ days: 2 }).setItem('locale', '"it"')
+    const [theme, locale] = setCookies(event)
+    expect(theme).toMatch(/^theme=%22dark%22; Max-Age=86400; /)
+    expect(theme).toContain('Path=/app')
+    expect(theme).toContain('Secure')
+    expect(locale).toMatch(/^locale=%22it%22; Max-Age=172800; /)
+  })
 })
+

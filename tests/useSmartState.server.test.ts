@@ -220,4 +220,13 @@ describe('useSmartState (server persistence)', () => {
     expect(theme.value).toBe('dark')
     expect(useState).toHaveBeenCalledTimes(1)
   })
+
+  it('applies the defaults from nuxt.config on the server too', () => {
+    resetNuxtApp({ smartState: { defaults: { persist: true } } })
+    const storage = memoryStorage()
+    const [, setTheme] = useSmartState('light', { storageKey: 'theme', storage })
+    setTheme('dark')
+    expect(storage.getItem('theme')).toBe('"dark"')
+  })
 })
+

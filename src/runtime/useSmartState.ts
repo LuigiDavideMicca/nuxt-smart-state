@@ -1,4 +1,4 @@
-import { useNuxtApp, useState as useNuxtState } from '#app'
+import { tryUseNuxtApp, useNuxtApp, useState as useNuxtState } from '#app'
 import {
   computed,
   customRef,
@@ -19,7 +19,7 @@ import {
   type UseStateOptions,
   type UseStateReturn
 } from 'vue-smart-state'
-import { isServer, isServerReadable } from './shared'
+import { configOf, isServer, isServerReadable, type SmartStateDefaults } from './shared'
 
 export { cookieStorage } from 'vue-smart-state'
 export type {
@@ -33,6 +33,8 @@ export type {
   UseStateOptions,
   UseStateReturn
 } from 'vue-smart-state'
+
+export type { SmartStateConfig, SmartStateDefaults } from './shared'
 
 export type UseSmartStateOptions<T> = UseStateOptions<T> & {
   /**
@@ -352,11 +354,25 @@ interface SharedEntry {
 }
 const shared = new WeakMap<object, Map<string, SharedEntry>>()
 
+/** The module's defaults under the call's options; `persist` only for calls with a storageKey. */
+const withDefaults = <T>(
+  options: UseSmartStateOptions<T>,
+  defaults: SmartStateDefaults | undefined
+): UseSmartStateOptions<T> => {
+  if (!defaults) return options
+  const { persist, ...rest } = defaults
+  return {
+    ...rest,
+    ...(persist !== undefined && options.storageKey && { persist }),
+    ...options
+  } as UseSmartStateOptions<T>
+}
+
 export function useSmartState<T>(
   initialValue: T,
   options: UseSmartStateOptions<T> = {}
 ): UseStateReturn<T> {
-  const { payloadKey, ...rest } = options
+  const { payloadKey, ...rest } = withDefaults(options, configOf(tryUseNuxtApp()).defaults)
   const key = payloadKey === false ? undefined : payloadKey || rest.storageKey || undefined
 
   if (isServer) return useServerState(initialValue, rest, key)

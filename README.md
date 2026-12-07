@@ -19,7 +19,41 @@ export default defineNuxtConfig({
 })
 ```
 
-Works with Nuxt 3.15+ and Nuxt 4. The module has no options.
+Works with Nuxt 3.15+ and Nuxt 4. No configuration needed; the options below are optional.
+
+## Module options
+
+Defaults shared by the whole app go in `nuxt.config`, under `smartState`. A call's own options always win.
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ['nuxt-smart-state'],
+  smartState: {
+    // defaults for every useSmartState call
+    defaults: { persist: true, syncTabs: 'broadcast', writeDebounce: 200 },
+    // defaults for every useCookieStorage()
+    cookie: { days: 30, sameSite: 'strict', secure: false }
+  }
+})
+```
+
+```vue
+<script setup lang="ts">
+// persisted, synced across tabs and debounced, from the defaults above
+const [prefs] = useSmartState({ compact: false }, { storageKey: 'prefs' })
+// a call's own options win
+const [draft] = useSmartState('', { storageKey: 'draft', persist: false })
+// a 30-day strict cookie; days: 1 overrides just this one
+const [theme] = useSmartState('light', { storageKey: 'theme', storage: useCookieStorage() })
+const [banner] = useSmartState(true, { storageKey: 'banner', storage: useCookieStorage({ days: 1 }) })
+</script>
+```
+
+- `defaults` takes the options that can live in a config file: `persist`, `storageType`, `syncTabs`, `ttl`, `writeDebounce`, `hydrate`, `deepWatch`, `shallow` and `mergeDefaults` (`true`/`false`). A default `persist` applies only to calls with a `storageKey`, so state without one stays in memory, without a warning.
+- `cookie` takes the `useCookieStorage()` options: `days`, `path`, `sameSite`, `secure`.
+
+The options travel in the public runtime config, so an environment variable can change them per deploy, for the keys set in `nuxt.config`: with `secure: false` above, `NUXT_PUBLIC_SMART_STATE_COOKIE_SECURE=true` turns on secure cookies in production only.
 
 ## No flash of the wrong theme
 

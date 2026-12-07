@@ -7,10 +7,11 @@ export const payload = shallowReactive(new Map<string, Ref<unknown>>())
 type Hook = () => void
 /** Callbacks registered with the Vue app's onUnmount, as Nuxt's vueApp keeps them. */
 export const unmountHooks: Hook[] = []
-const createNuxtApp = (isHydrating: boolean, prerendered = false) => {
+const createNuxtApp = (isHydrating: boolean, prerendered = false, smartState?: unknown) => {
   const hooks = new Map<string, Hook[]>()
   return {
     isHydrating,
+    $config: { public: { smartState } },
     vueApp: { onUnmount: (hook: Hook) => void unmountHooks.push(hook) },
     payload: prerendered ? { prerenderedAt: Date.now() } : {},
     hooks: {
@@ -32,11 +33,12 @@ let requestEvent: unknown
 export const resetNuxtApp = ({
   hydrating = false,
   prerendered = false,
-  event
-}: { hydrating?: boolean; prerendered?: boolean; event?: unknown } = {}) => {
+  event,
+  smartState
+}: { hydrating?: boolean; prerendered?: boolean; event?: unknown; smartState?: unknown } = {}) => {
   payload.clear()
   unmountHooks.length = 0
-  nuxtApp = createNuxtApp(hydrating, prerendered)
+  nuxtApp = createNuxtApp(hydrating, prerendered, smartState)
   requestEvent = event
 }
 
@@ -51,6 +53,8 @@ export const seed = (key: string, value: unknown) => {
 }
 
 export const useNuxtApp = () => nuxtApp
+
+export const tryUseNuxtApp = () => nuxtApp
 
 export const useRequestEvent = () => requestEvent
 

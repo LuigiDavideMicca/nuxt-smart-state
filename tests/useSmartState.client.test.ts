@@ -380,3 +380,34 @@ describe('useSmartState (client semantics)', () => {
     expect(localStorage.getItem('theme')).toBe('"dark"')
   })
 })
+
+describe('useSmartState (module defaults)', () => {
+  it('applies the defaults from nuxt.config to every call', async () => {
+    resetNuxtApp({ smartState: { defaults: { persist: true, ttl: 60_000 } } })
+    const [, setTheme] = useSmartState('light', { storageKey: 'theme' })
+    setTheme('dark')
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem('theme')!)).toMatchObject({ __vss: 1, value: '"dark"' })
+  })
+
+  it("lets the call's own options win", async () => {
+    resetNuxtApp({ smartState: { defaults: { persist: true, storageType: 'session' } } })
+    const [, setTheme] = useSmartState('light', { storageKey: 'theme', storageType: 'local' })
+    const [, setDraft] = useSmartState('', { storageKey: 'draft', persist: false })
+    setTheme('dark')
+    setDraft('hello')
+    await nextTick()
+    expect(localStorage.getItem('theme')).toBe('"dark"')
+    expect(sessionStorage.getItem('theme')).toBeNull()
+    expect(localStorage.getItem('draft') ?? sessionStorage.getItem('draft')).toBeNull()
+  })
+
+  it('applies persist only to calls with a storageKey', () => {
+    resetNuxtApp({ smartState: { defaults: { persist: true } } })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    useSmartState(0, { payloadKey: 'count' })
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+})
+
