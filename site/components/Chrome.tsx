@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { AUTHOR, AUTHOR_SITE, BLOG_POST, BORGO, ISSUES, NPM, REACT_SITE, RELEASES, REPO, SOURCE_OF_SITE, VUE_SITE } from "@/lib/site";
+import { Heart } from "@/components/Sponsor";
+import { AUTHOR, AUTHOR_SITE, BLOG_POST, BORGO, ISSUES, NPM, REACT_SITE, RELEASES, REPO, SOURCE_OF_SITE, SPONSOR, VUE_SITE } from "@/lib/site";
 
 // the mark: a peak, and the two it leaves behind as it settles. The dot is
 // the moon the theme is kept by
@@ -48,6 +49,10 @@ export function Nav({ version, here, toggle }: { version: string; here: string; 
           </a>
           <a href="/changelog" aria-current={at("/changelog")}>
             Changelog
+          </a>
+          <a href="/#sponsor" className="nav-sponsor">
+            <Heart size={14} />
+            Sponsor
           </a>
           <a href={NPM} rel="noopener" className="only-menu">
             npm
@@ -108,6 +113,10 @@ export function Footer({ version }: { version: string }) {
           </a>
           <a href={ISSUES} rel="noopener">
             Issues
+          </a>
+          <a href={SPONSOR} rel="noopener" className="foot-sponsor">
+            <Heart size={13} />
+            Sponsor
           </a>
         </nav>
         <nav aria-label="The family">

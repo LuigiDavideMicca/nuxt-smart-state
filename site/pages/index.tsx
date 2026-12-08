@@ -1,5 +1,6 @@
 import type { HeadContext, LoaderContext } from "borgo-framework";
 import { Island } from "borgo-framework";
+import { SponsorBand } from "@/components/Sponsor";
 import { pageCard } from "@/lib/card";
 import {
   AUTHOR,
@@ -488,6 +489,8 @@ export default function Home({ version, snippets, vueDemo, read }: Props) {
           </div>
         </div>
       </section>
+
+      <SponsorBand name="nuxt-smart-state" siblings="Vue and React" />
 
       <section className="band closing" aria-labelledby="closing-h">
         <div className="wrap closing-in">
