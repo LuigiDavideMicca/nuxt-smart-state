@@ -11,6 +11,7 @@ export const NPM = "https://www.npmjs.com/package/nuxt-smart-state";
 export const RELEASES = `${REPO}/releases`;
 export const ISSUES = `${REPO}/issues`;
 export const SOURCE_OF_SITE = `${REPO}/tree/main/site`;
+export const SPONSOR = "https://github.com/sponsors/LuigiDavideMicca";
 
 // the family: the composable this module wraps, and the React sibling
 export const VUE_SITE = "https://vue-smart-state.luigimicca.com";

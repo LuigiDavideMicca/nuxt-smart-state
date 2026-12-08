@@ -5,6 +5,8 @@ Nuxt 3/4 module for [`vue-smart-state`](https://github.com/LuigiDavideMicca/vue-
 [![npm](https://img.shields.io/npm/v/nuxt-smart-state)](https://www.npmjs.com/package/nuxt-smart-state)
 [![license](https://img.shields.io/npm/l/nuxt-smart-state)](./LICENSE)
 
+**Docs and live demos: [nuxt-smart-state.luigimicca.com](https://nuxt-smart-state.luigimicca.com)** — see the theme read from a cookie before the first byte, and try tab sync and TTL in your browser.
+
 ## Installation
 
 ```bash
